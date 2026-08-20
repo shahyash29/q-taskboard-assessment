@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { apiFetch } from "@/lib/api-client";
-import type { ApiTask, ApiProjectMember, TaskStatus } from "@/types";
+import { useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { apiFetch, getStoredUser } from "@/lib/api-client";
+import type { ApiComment, ApiTask, ApiProjectMember, TaskStatus } from "@/types";
 import { STATUS_LABELS, STATUS_ORDER } from "@/types";
 
 type Props = {
@@ -19,7 +19,20 @@ export function TaskDetail({ task, projectId, members, onClose }: Props) {
   const [description, setDescription] = useState(task.description ?? "");
   const [status, setStatus] = useState<TaskStatus>(task.status);
   const [assigneeId, setAssigneeId] = useState<string>(task.assigneeId ?? "");
+  const [commentBody, setCommentBody] = useState("");
+  const [canPostComments, setCanPostComments] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const user = getStoredUser();
+    const membership = members.find((member) => member.user.id === user?.id);
+    setCanPostComments(membership?.role !== "viewer");
+  }, [members]);
+
+  const { data: commentsData, error: commentsError } = useQuery({
+    queryKey: ["task-comments", task.id],
+    queryFn: () => apiFetch<{ comments: ApiComment[] }>(`/api/tasks/${task.id}/comments`),
+  });
 
   const updateTask = useMutation({
     mutationFn: (input: Partial<ApiTask>) =>
@@ -42,6 +55,19 @@ export function TaskDetail({ task, projectId, members, onClose }: Props) {
       onClose();
     },
     onError: (err) => setError(err instanceof Error ? err.message : "delete failed"),
+  });
+
+  const createComment = useMutation({
+    mutationFn: (body: string) =>
+      apiFetch<{ comment: ApiComment }>(`/api/tasks/${task.id}/comments`, {
+        method: "POST",
+        body: JSON.stringify({ body }),
+      }),
+    onSuccess: () => {
+      setCommentBody("");
+      queryClient.invalidateQueries({ queryKey: ["task-comments", task.id] });
+    },
+    onError: (err) => setError(err instanceof Error ? err.message : "comment failed"),
   });
 
   function onSave() {
@@ -128,6 +154,59 @@ export function TaskDetail({ task, projectId, members, onClose }: Props) {
             {error}
           </p>
         )}
+
+        <section className="border-t border-border pt-4 mb-5">
+          <h3 className="text-sm font-medium mb-3">comments</h3>
+          {commentsError && (
+            <p className="text-sm text-red-400 mb-3" role="alert">
+              failed to load comments
+            </p>
+          )}
+          <div className="space-y-3 max-h-52 overflow-y-auto mb-4">
+            {commentsData?.comments.length ? (
+              commentsData.comments.map((comment) => (
+                <article key={comment.id} className="bg-bg border border-border rounded-md p-3">
+                  <div className="flex items-center justify-between gap-3 mb-1">
+                    <span className="text-xs font-medium">{comment.author.name}</span>
+                    <time className="text-xs text-muted" dateTime={comment.createdAt}>
+                      {new Date(comment.createdAt).toLocaleString()}
+                    </time>
+                  </div>
+                  <p className="text-sm whitespace-pre-wrap">{comment.body}</p>
+                </article>
+              ))
+            ) : (
+              <p className="text-xs text-muted">no comments</p>
+            )}
+          </div>
+
+          {canPostComments && (
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (!commentBody.trim()) return;
+                setError(null);
+                createComment.mutate(commentBody.trim());
+              }}
+              className="flex gap-2"
+            >
+              <input
+                type="text"
+                value={commentBody}
+                onChange={(event) => setCommentBody(event.target.value)}
+                placeholder="write a comment"
+                className="flex-1 rounded-md bg-bg border border-border px-3 py-2 text-sm focus:border-accent focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={createComment.isPending}
+                className="rounded-md bg-accent px-4 text-sm text-white hover:bg-indigo-500 disabled:opacity-50"
+              >
+                {createComment.isPending ? "posting…" : "post"}
+              </button>
+            </form>
+          )}
+        </section>
 
         <div className="flex items-center justify-between gap-3">
           <button

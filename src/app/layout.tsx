@@ -8,11 +8,11 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
-  return (
-    <html lang="en">
+  return <>
+  <html lang="en" suppressHydrationWarning>
       <body>
         <QueryProvider>{children}</QueryProvider>
       </body>
     </html>
-  );
+  </>
 }

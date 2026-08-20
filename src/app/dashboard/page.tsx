@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
@@ -19,14 +19,20 @@ type ProjectSummary = {
 
 export default function DashboardPage() {
   const router = useRouter();
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
 
   useEffect(() => {
-    if (!getToken()) router.replace("/login");
+    if (getToken()) {
+      setIsAuthenticated(true);
+    } else {
+      router.replace("/login");
+    }
   }, [router]);
 
   const { data, isLoading, error } = useQuery({
     queryKey: ["projects"],
     queryFn: () => apiFetch<{ projects: ProjectSummary[] }>("/api/projects"),
+    enabled: isAuthenticated,
   });
 
   return (
